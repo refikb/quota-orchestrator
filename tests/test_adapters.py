@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from quota_orchestrator.adapters import base, build_adapter, copilot, codex
+from quota_orchestrator.adapters import base, build_adapter, copilot, codex, cursor
 from quota_orchestrator.adapters.base import ProcResult
 from quota_orchestrator.adapters.copilot import parse_copilot_quota_payload
 from quota_orchestrator.ledger import Ledger, ManualUsageStore
@@ -202,6 +202,27 @@ def test_cursor_manual_fresh_and_stale():
 def test_cursor_stale_when_window_already_reset():
     ManualUsageStore().set_usage("cursor", 90, resets_at=iso(NOW - timedelta(hours=1)), now=NOW - timedelta(hours=2))
     assert make("cursor").read_quota(NOW).status == "stale"
+
+
+def test_cursor_live_usage_shared_with_grok(monkeypatch):
+    bodies = {"GetCurrentPeriodUsage": {"billingCycleEnd": "1798605597593",
+                                        "planUsage": {"autoPercentUsed": 5.72, "totalPercentUsed": 5.72}},
+              "GetPlanInfo": {"isMerged": True}}
+    monkeypatch.setattr(cursor, "read_access_token", lambda: "t")
+    monkeypatch.setattr(base, "http_request",
+                        lambda url, **kw: (200, json.dumps(bodies[url.rsplit("/", 1)[-1]])))
+    r = make("cursor").read_quota(NOW)
+    assert r.status == "ok" and r.windows[0].used_percent == 5.72 and r.windows[0].resets_at
+    assert r.notes == ["Quota is shared with Grok."]
+
+
+def test_cursor_split_pools_and_failed_request(monkeypatch):
+    split = cursor.parse_cursor_usage({"planUsage": {"autoPercentUsed": 10, "apiPercentUsed": 90}})
+    assert [(w.key, w.used_percent) for w in split.windows] == [("auto", 10.0), ("api", 90.0)]
+    monkeypatch.setattr(cursor, "read_access_token", lambda: "t")
+    monkeypatch.setattr(base, "http_request", lambda url, **kw: (401, ""))
+    r = make("cursor").read_quota()
+    assert r.status == "unknown" and any("cursor-agent login" in n for n in r.notes)
 
 
 def test_set_usage_validation():
