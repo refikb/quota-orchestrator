@@ -132,7 +132,7 @@ provider as `unknown`/`error` and routing skips it rather than guessing.
 
 - `config.yaml` stores env var **names** (e.g. `api_key_env: OPENAI_API_KEY`). Patterns such as `sk-`, `sk-ant-`, `sk-or-`, `AIza`, `ghp_`, `github_pat_`, `Bearer ` and `xoxb-` are rejected on load **and** save, and the error never echoes the value.
 - stdout/stderr of routed tasks, MCP output and dry-run commands are scrubbed of secret patterns and of the actual values of configured key variables.
-- No browser cookie access. OpenCode's saved key is read the same way (from its `auth.json` or database) and sent only to `opencode.ai`. The other exception is Cursor: its CLI login token (macOS Keychain or `auth.json`) is read to fetch your usage and sent only to `api2.cursor.sh`. No telemetry. The only network calls are the quota/usage endpoints and API providers you configure.
+- No browser cookie access. Two saved sign-ins are read to fetch your usage: the Cursor CLI token (macOS Keychain or `auth.json`), sent only to `api2.cursor.sh`, and OpenCode's key (its `auth.json` or database, read-only), sent only to `opencode.ai`. No telemetry. The only network calls are the quota/usage endpoints and API providers you configure.
 - State (`usage.jsonl`, `manual_usage.json`) holds usage numbers only, in `~/.local/share/qo` (`QO_STATE_DIR`). Config lives in `~/.config/qo` (`QO_CONFIG_DIR`).
 
 ## Development
