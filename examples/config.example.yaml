@@ -24,7 +24,7 @@ providers:
     kind: subscription
     api_key_env: OPENCODE_API_KEY
   - {id: copilot, type: copilot, kind: subscription}     # needs: pip install "quota-orchestrator[copilot]"
-  - id: cursor                                           # manual quota, see README
+  - id: cursor                                           # live quota (shared with Grok), see README
     type: cursor
     kind: subscription
     stale_after_hours: 24

@@ -19,7 +19,7 @@ Works with any agent that can run shell commands or call MCP tools.
    - `action: "run"` → use `provider_id` (and `model`); `fallbacks` lists next choices.
    - `action: "pause"` → do not retry; tell the user `explanation` and `resume_at`.
 3. **Run**: `qo run --task <task> --prompt-file task.md [--workdir DIR] --json` (MCP: `qo_run`).
-   Use `--dry-run` first if unsure. `qo` falls back automatically on quota/auth errors.
+   Pass `--workdir` when the task must change files. Use `--dry-run` first if unsure. `qo` falls back automatically on quota/auth errors.
 4. **Report** the provider used and any `warnings` (for example stale readings).
 
 ## Rules
@@ -31,4 +31,4 @@ Works with any agent that can run shell commands or call MCP tools.
 - Exit code `3` means paused, `1` means failure; read the JSON `error` field.
 
 ## Setup (once)
-`pipx install quota-orchestrator && qo init && qo doctor`. MCP: `{"command": "qo", "args": ["mcp"]}`.
+`pipx install git+https://github.com/refikb/quota-orchestrator && qo init && qo doctor`. MCP: `{"command": "qo", "args": ["mcp"]}`.

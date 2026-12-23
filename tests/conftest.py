@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from quota_orchestrator.adapters import base
+from quota_orchestrator.adapters import base, cursor
 from quota_orchestrator.config import Config, RoutingSettings
 from quota_orchestrator.models import ProviderConfig
 
@@ -17,6 +17,8 @@ def isolated_dirs(tmp_path, monkeypatch):
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY",
                  "OPENCODE_API_KEY", "TEST_API_KEY"):
         monkeypatch.delenv(name, raising=False)
+    # never read this machine's real Cursor login from a test
+    monkeypatch.setattr(cursor, "read_access_token", lambda: None)
     return cfg, state
 
 

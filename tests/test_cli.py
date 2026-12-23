@@ -8,6 +8,16 @@ from quota_orchestrator.adapters.base import ProcResult
 from quota_orchestrator.config import config_path, load_config
 
 
+def test_init_without_input_fails_cleanly(monkeypatch, capsys):
+    def no_input(_prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr(base, "which", lambda n: "/usr/bin/claude" if n == "claude" else None)
+    monkeypatch.setattr("builtins.input", no_input)
+    assert cli.main(["init"]) == 2
+    assert "--non-interactive" in capsys.readouterr().err
+
+
 def qo(*args, capsys=None):
     code = cli.main(list(args))
     out = capsys.readouterr() if capsys else None

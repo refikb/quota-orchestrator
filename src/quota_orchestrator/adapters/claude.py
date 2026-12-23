@@ -83,4 +83,6 @@ class ClaudeAdapter(ProviderAdapter):
         model = model or self.config.default_model
         if model:
             argv += ["--model", model]
+        if workdir:  # headless runs cannot answer prompts: allow edits inside the given folder
+            argv += ["--permission-mode", "acceptEdits"]
         return argv

@@ -17,8 +17,8 @@ inside a monthly budget you set.
 ## Install
 
 ```bash
-pipx install quota-orchestrator          # or
-uv tool install quota-orchestrator       # or, from a checkout:
+pipx install git+https://github.com/refikb/quota-orchestrator      # or
+uv tool install git+https://github.com/refikb/quota-orchestrator   # or, from a checkout:
 pip install -e ".[dev]"
 ```
 
@@ -58,6 +58,20 @@ qo provider set-usage cursor --used-percent 42 --resets 2026-07-01T00:00:00Z
 ```
 
 Secrets go in your environment or in `~/.config/qo/.env` (`chmod 600`; `qo doctor` warns otherwise).
+
+## File access
+
+`qo run` gives a provider write access only when you pass `--workdir`:
+
+| Provider | Added flags |
+| --- | --- |
+| Claude Code | `--permission-mode acceptEdits` |
+| Codex | `--sandbox workspace-write --skip-git-repo-check` (its sandbox also allows temp dirs) |
+| Cursor | `--trust` (Cursor remembers the trusted folder; print mode can already write and run commands) |
+| Antigravity (`agy`) | `--mode accept-edits --add-dir <workdir>` |
+
+OpenCode and Copilot get no extra flags; their own permission settings apply. An exit code of `0`
+means the CLI finished, not that it changed anything, so read its answer.
 
 ## How routing works
 
@@ -106,7 +120,7 @@ To let an agent route its own work without MCP, give it [`SKILL.md`](SKILL.md).
 | Gemini / Antigravity (`agy`, `gemini`) | CLI | `agy -p /usage --output-format json` | `gemini` alone falls back to manual quota |
 | OpenCode (`opencode`) | CLI | `GET /inference/go/v1/usage` with `OPENCODE_API_KEY` | rolling / weekly / monthly |
 | GitHub Copilot (`copilot`, `gh`) | CLI | optional `microsoft-copilot-sdk` `account.getQuota` | **Free and error shapes are unit-tested; paid tiers (Pro, Pro+, Business, AI credits) are parsed from the expected response shape and need community validation — see [CONTRIBUTING.md](CONTRIBUTING.md).** |
-| Cursor (`cursor-agent`, `cursor`) | CLI | **manual** via `qo provider set-usage cursor` | No official public individual usage API exists. Readings older than 24h are marked `stale` with a warning. `qo` never scrapes browser cookies or internal databases. |
+| Cursor / Grok (`cursor-agent`, `cursor`) | CLI | `GetCurrentPeriodUsage` on Cursor's dashboard service, using the `cursor-agent login` token; manual fallback | Unofficial endpoint, may change. Merged plans share this quota with Grok. `quota: {manual: true}` turns the live read off. |
 | Custom CLI | config | any command printing JSON + dot-paths, or manual | `run.argv` template with `{prompt}` / `{model}` |
 | OpenAI, Anthropic, Gemini API, OpenRouter, OpenAI-compatible | HTTP | local ledger vs monthly cap | stdlib `urllib`, no SDKs |
 | Ollama / local | HTTP | none (always available) | ranked between subscriptions and APIs |
@@ -118,7 +132,7 @@ provider as `unknown`/`error` and routing skips it rather than guessing.
 
 - `config.yaml` stores env var **names** (e.g. `api_key_env: OPENAI_API_KEY`). Patterns such as `sk-`, `sk-ant-`, `sk-or-`, `AIza`, `ghp_`, `github_pat_`, `Bearer ` and `xoxb-` are rejected on load **and** save, and the error never echoes the value.
 - stdout/stderr of routed tasks, MCP output and dry-run commands are scrubbed of secret patterns and of the actual values of configured key variables.
-- No browser cookie, keychain or internal database access. No telemetry. The only network calls are the quota/usage endpoints and API providers you configure.
+- No browser cookie or internal database access. The one exception to stored credentials is Cursor: its CLI login token (macOS Keychain or `auth.json`) is read to fetch your usage and sent only to `api2.cursor.sh`. No telemetry. The only network calls are the quota/usage endpoints and API providers you configure.
 - State (`usage.jsonl`, `manual_usage.json`) holds usage numbers only, in `~/.local/share/qo` (`QO_STATE_DIR`). Config lives in `~/.config/qo` (`QO_CONFIG_DIR`).
 
 ## Development

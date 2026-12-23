@@ -68,4 +68,6 @@ class GeminiAdapter(ProviderAdapter):
         model = model or self.config.default_model
         if model:
             argv += ["--model", model]
+        if workdir and argv[0].rsplit("/", 1)[-1].split(".")[0] == "agy":
+            argv += ["--mode", "accept-edits", "--add-dir", workdir]
         return argv

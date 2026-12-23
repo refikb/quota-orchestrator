@@ -110,6 +110,7 @@ class CodexAdapter(ProviderAdapter):
         if model:
             argv += ["--model", model]
         if workdir:
-            argv += ["--cd", workdir]
+            # exec is read-only by default; a given folder opts in to writing there
+            argv += ["--cd", workdir, "--sandbox", "workspace-write", "--skip-git-repo-check"]
         argv.append(prompt)
         return argv
