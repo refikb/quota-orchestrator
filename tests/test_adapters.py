@@ -232,6 +232,24 @@ def test_set_usage_validation():
         ManualUsageStore().set_usage("cursor", 5, resets_at="garbage")
 
 
+def test_opencode_uses_stored_sign_in(monkeypatch, tmp_path):
+    seen = {}
+
+    def request(url, headers=None, **kw):
+        seen.update(headers)
+        return 200, json.dumps({"usage": {"weekly": {"percent": 2}}})
+
+    monkeypatch.setattr(base, "http_request", request)
+    assert make("opencode").read_quota().status == "error"
+    folder = tmp_path / "data" / "opencode"
+    folder.mkdir(parents=True)
+    (folder / "auth.json").write_text(json.dumps({"opencode-go": {"type": "api", "key": "stored"}}))
+    r = make("opencode").read_quota()
+    assert r.status == "ok" and r.windows[0].used_percent == 2
+    assert seen["Authorization"] == "Bearer stored"
+    assert make("opencode", api_key_env="TEST_API_KEY").read_quota().status == "error"
+
+
 # --- File access ------------------------------------------------------------
 @pytest.mark.parametrize("ptype,binary,flags", [
     ("claude", "claude", ["--permission-mode", "acceptEdits"]),

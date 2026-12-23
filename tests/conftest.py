@@ -14,6 +14,7 @@ def isolated_dirs(tmp_path, monkeypatch):
     cfg, state = tmp_path / "config", tmp_path / "state"
     monkeypatch.setenv("QO_CONFIG_DIR", str(cfg))
     monkeypatch.setenv("QO_STATE_DIR", str(state))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))  # no real OpenCode sign-in
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY",
                  "OPENCODE_API_KEY", "TEST_API_KEY"):
         monkeypatch.delenv(name, raising=False)
