@@ -13,7 +13,7 @@ from .adapters import REGISTRY, build_adapter
 from .config import (KIND_BY_TYPE, KINDS, TASKS, Config, ConfigError, SecretInConfigError, config_dir,
                      config_path, load_config, load_dotenv, save_config, state_dir)
 from .ledger import Ledger, ManualUsageStore
-from .onboarding import format_priorities, parse_priority, run_wizard
+from .onboarding import format_priorities, resolve_names, run_wizard
 from .models import ProviderConfig
 from .router import collect_readings, route, status_report
 from .runner import run_task
@@ -160,7 +160,11 @@ def cmd_priority_list(args: argparse.Namespace) -> int:
 
 def cmd_priority_set(args: argparse.Namespace) -> int:
     cfg = _load_or_exit()
-    entries = parse_priority(" ".join(args.providers))
+    entries, unknown = resolve_names(" ".join(args.providers), cfg.providers)
+    if unknown:
+        print(f"Error: unknown provider '{' '.join(unknown)}'. Known: {', '.join(p.id for p in cfg.providers)}",
+              file=sys.stderr)
+        return 1
     if not entries:
         print("Name at least one provider, or use `qo priority clear`.", file=sys.stderr)
         return 2

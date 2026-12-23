@@ -21,6 +21,15 @@ LABELS = {
     "cursor": "Cursor + Grok (one shared quota)",
 }
 
+# Extra words people type for a tool (compared without spaces, dots or dashes).
+ALIASES = {
+    "claude": ("claudecode",),
+    "codex": ("openaicodex", "chatgpt", "openai"),
+    "gemini": ("googlegemini", "google", "antigravity", "googleantigravity", "geminiantigravity", "agy"),
+    "copilot": ("githubcopilot",),
+    "cursor": ("grok", "cursorgrok", "cursor+grok"),
+}
+
 # Other AI CLIs qo can point out but cannot track yet: command -> name.
 OTHER_CLIS = {
     "aider": "Aider", "amp": "Amp", "auggie": "Augment", "cline": "Cline", "codebuff": "Codebuff",
@@ -41,9 +50,45 @@ I will never ask you to type a password or an API key.
 """
 
 
-def parse_priority(text: str) -> list[str]:
-    """Split "claude, codex" / "claude > codex" / "claude codex" into entries."""
-    return [e for e in re.split(r"->|[\s,>]+", text) if e]
+def _key(text: str) -> str:
+    return re.sub(r"[\s._()/-]+", "", text.lower())
+
+
+def resolve_names(text: str, providers: list[ProviderConfig]) -> tuple[list[str], list[str]]:
+    """Turn numbers, ids or product names into entries; also return what was not understood."""
+    names: dict[str, str] = {}
+    for p in providers:
+        for alias in ALIASES.get(p.type, ()):
+            names.setdefault(alias, p.id)
+    for number, p in enumerate(providers, 1):
+        names[str(number)] = p.id
+    for p in providers:  # a real id always wins over an alias
+        names[_key(p.id)] = p.id
+
+    entries: list[str] = []
+    unknown: list[str] = []
+    for chunk in re.split(r"->|[,>]", text):
+        words = chunk.split()
+        i = 0
+        while i < len(words):
+            for end in range(len(words), i, -1):  # longest match first: "anti gravity"
+                head, colon, model = " ".join(words[i:end]).partition(":")
+                if _key(head) in names:
+                    entry = names[_key(head)] + colon + model
+                    if entry not in entries:
+                        entries.append(entry)
+                    i = end
+                    break
+            else:
+                unknown.append(words[i])
+                i += 1
+    return entries, unknown
+
+
+def _print_choices(providers: list[ProviderConfig]) -> None:
+    print()
+    for number, p in enumerate(providers, 1):
+        print(f"  {number}  {p.id:<10} {LABELS.get(p.type, p.type)}")
 
 
 def format_priorities(config: Config) -> list[str]:
@@ -156,7 +201,11 @@ def _ask_provider(config: Config, ask: Ask) -> Optional[ProviderConfig]:
 def _ask_priority(config: Config, ask: Ask, task: str) -> None:
     blank = "skip" if task in MEDIA_TASKS else "automatic"
     while True:
-        entries = parse_priority(ask(f"{task}: first choice, then the next (blank = {blank})"))
+        text = ask(f"{task}: numbers or names, first choice first (Enter = {blank})")
+        entries, unknown = resolve_names(text, config.providers)
+        if unknown:
+            print(f"  I did not understand: {' '.join(unknown)}. Type a number or a name from the list.")
+            continue
         if not entries:
             return
         try:
@@ -166,6 +215,7 @@ def _ask_priority(config: Config, ask: Ask, task: str) -> None:
             print(f"  {exc}")
             continue
         config.priorities[task] = entries
+        print(f"  -> {' then '.join(entries)}")
         return
 
 
@@ -180,7 +230,8 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
         _print_quota(detected)
         _print_others(detected)
         print("\nI will track the quota of the tools in the first list.")
-        leave_out = set(parse_priority(ask("Press Enter to keep them all, or type names to leave out")))
+        leave_out = set(resolve_names(ask("Press Enter to keep them all, or type names to leave out"),
+                                      detected)[0])
         config.providers = [p for p in detected if p.id not in leave_out]
     else:
         print("I did not find any AI subscription tools on your computer. You can add one next.")
@@ -206,7 +257,6 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
         return config
 
     _step(3, "Who should do what?")
-    print(f"You have: {', '.join(p.id for p in config.providers)}")
     print("I can choose for you, based on the quota left and what each tool is good at.")
     print("Or you can set your own order for each kind of work: first choice, then the backup.")
     if _yes(ask, "Should I choose automatically for you?", "y"):
@@ -215,9 +265,10 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
         print("Name a tool only if you know it can, or press Enter to skip.")
     else:
         tasks = TASKS
-        print("\nType names in order, for example: claude codex")
+        print("\nType the numbers or names in order. For example, 1 2 means: use 1, then 2.")
         print("To pick a specific model, write name:model, for example: claude:opus")
     if any(p.kind == "subscription" for p in config.providers) or tasks == TASKS:
+        _print_choices(config.providers)
         for task in tasks:
             _ask_priority(config, ask, task)
 

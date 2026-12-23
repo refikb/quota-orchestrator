@@ -50,7 +50,7 @@ qo run --prompt-file task.md --dry-run     # preview without executing
 Tell `qo` what to use first for each kind of work, and what comes next when quota runs low:
 
 ```bash
-qo priority set coding claude codex          # claude first, then codex
+qo priority set coding claude codex          # claude first, then codex (names like "antigravity" work too)
 qo priority set writing claude:opus gemini   # id:model picks the model for that task
 qo priority set image codex                  # image/video run only on what you list
 qo priority list

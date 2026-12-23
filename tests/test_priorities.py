@@ -154,3 +154,18 @@ def test_wizard_lists_installed_first(monkeypatch, capsys):
     assert out.index("Claude Code") < out.index("aider") < out.index("Not installed")
     assert "GitHub Copilot" in out.split("Not installed")[1]
     assert [p.id for p in load_config().providers] == ["claude"]
+
+
+@pytest.mark.parametrize("text, entries", [
+    ("1 2", ["claude", "gemini"]),
+    ("Google Gemini", ["gemini"]),
+    ("Anti Gravity, claude code", ["gemini", "claude"]),
+    ("claude:opus > agy", ["claude:opus", "gemini"]),
+    ("2 gemini", ["gemini"]),
+])
+def test_names_and_numbers_are_understood(text, entries):
+    assert onboarding.resolve_names(text, [sub("claude"), sub("gemini")]) == (entries, [])
+
+
+def test_unknown_name_is_reported():
+    assert onboarding.resolve_names("7 foo", [sub("claude")]) == ([], ["7", "foo"])
