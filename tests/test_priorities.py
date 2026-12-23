@@ -102,7 +102,8 @@ def test_wizard_automatic(wizard, capsys):
     cfg = load_config()
     assert [p.id for p in cfg.providers] == ["claude", "codex"]
     assert cfg.priorities == {"image": ["codex"]}
-    assert "claude: 75% left (weekly)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Welcome to Quota Orchestrator" in out and "Claude Code: 75% of quota left" in out
 
 
 def test_wizard_own_order_and_api_model(wizard):

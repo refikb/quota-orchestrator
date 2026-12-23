@@ -12,7 +12,25 @@ from .router import collect_readings, status_report
 from .secrets import ENV_NAME_RE, SecretInConfigError, ensure_no_secrets
 
 Ask = Callable[..., str]
-LABELS = {"cursor": "cursor (includes Grok: one shared quota)"}
+LABELS = {
+    "claude": "Claude Code",
+    "codex": "OpenAI Codex (ChatGPT)",
+    "gemini": "Google Gemini / Antigravity",
+    "opencode": "OpenCode",
+    "copilot": "GitHub Copilot",
+    "cursor": "Cursor + Grok (one shared quota)",
+}
+
+WELCOME = """
+Welcome to Quota Orchestrator!
+
+I help you get the most out of your AI subscriptions. I keep an eye on how much
+quota each one has left, send your tasks to the one you prefer, and move on to the
+next one before you hit a limit.
+
+Setup has 4 short steps. Press Enter to accept the suggested answer.
+I will never ask you to type a password or an API key.
+"""
 
 
 def parse_priority(text: str) -> list[str]:
@@ -36,21 +54,23 @@ def _yes(ask: Ask, prompt: str, default: str) -> bool:
     return ask(f"{prompt} (y/n)", default).lower().startswith("y")
 
 
-def _print_quota(config: Config) -> None:
-    if not config.providers:
-        return
-    print("\nReading quotas...")
+def _step(number: int, title: str) -> None:
+    print(f"\nStep {number} of 4: {title}")
+
+
+def _print_quota(providers: list[ProviderConfig]) -> None:
+    config = Config(providers=providers)
     for row in status_report(config, collect_readings(config, fresh=True)):
-        label = LABELS.get(row["type"], row["id"])
+        label = LABELS.get(row["type"], row["type"])
         used = row["tightest_used_percent"]
         if row["status"] in ("ok", "stale") and used is not None:
-            state = f"{100 - used:.0f}% left ({row['tightest_window']})"
+            state = f"{100 - used:.0f}% of quota left"
         elif row["status"] == "ok":
             state = "ready, no limit set"
         else:
             note = row["notes"][-1] if row["notes"] else "no reading"
-            state = f"quota not readable: {note}"
-        print(f"  {label}: {state}")
+            state = f"I could not read the quota: {note}"
+        print(f"  {row['id']:<10} {label}: {state}")
 
 
 def _number(ask: Ask, prompt: str) -> Optional[float]:
@@ -129,44 +149,57 @@ def _ask_priority(config: Config, ask: Ask, task: str) -> None:
 def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
     """Ask the setup questions and return the config to save."""
     config = Config()
+    print(WELCOME)
+    _step(1, "Your subscriptions")
     if detected:
-        print("I detected these and am adding them to quota tracking:")
-        for p in detected:
-            print(f"  {LABELS.get(p.type, p.id)}")
-        leave_out = set(parse_priority(ask("Names to leave out (blank = keep all)")))
+        print("Looking at your computer and checking quotas, this can take a few seconds...")
+        print("\nI found these AI subscription tools on your computer:\n")
+        _print_quota(detected)
+        print("\nI will track the quota of all of them.")
+        leave_out = set(parse_priority(ask("Press Enter to keep them all, or type names to leave out")))
         config.providers = [p for p in detected if p.id not in leave_out]
-        _print_quota(config)
     else:
-        print("No supported CLIs detected.")
+        print("I did not find any AI subscription tools on your computer. You can add one next.")
 
-    added = False
-    prompt = "\nAny other subscription, local model or API-key model to add?"
+    _step(2, "Anything I missed?")
+    print("For example another subscription, a model running on your computer, or a model you")
+    print("pay for with an API key.")
+    added: list[ProviderConfig] = []
+    prompt = "Do you have any other to add?"
     while _yes(ask, prompt, "n"):
         entry = _ask_provider(config, ask)
         if entry:
             config.providers.append(entry)
-            added = True
+            added.append(entry)
             print(f"  Added {entry.id}.")
         prompt = "Add another?"
     if added:
-        _print_quota(config)
+        _print_quota(added)
 
     if not config.providers:
+        print("\nNothing to set up yet. Add one later with `qo provider add`.")
         return config
 
-    print(f"\nYour providers: {', '.join(p.id for p in config.providers)}")
-    if _yes(ask, "Should I route automatically for you?", "y"):
+    _step(3, "Who should do what?")
+    print(f"You have: {', '.join(p.id for p in config.providers)}")
+    print("I can choose for you, based on the quota left and what each tool is good at.")
+    print("Or you can set your own order for each kind of work: first choice, then the backup.")
+    if _yes(ask, "Should I choose automatically for you?", "y"):
         tasks: tuple[str, ...] = MEDIA_TASKS
-        print("Images and video are never guessed. Name only tools you know can make them.")
+        print("\nOne exception: I never guess who can make images or video.")
+        print("Name a tool only if you know it can, or press Enter to skip.")
     else:
         tasks = TASKS
-        print("For each task type names in order, e.g. `claude codex`. Use id:model to pick a model.")
+        print("\nType names in order, for example: claude codex")
+        print("To pick a specific model, write name:model, for example: claude:opus")
     if any(p.kind == "subscription" for p in config.providers) or tasks == TASKS:
         for task in tasks:
             _ask_priority(config, ask, task)
 
+    _step(4, "When should I switch?")
+    print("When your first choice has used this much of its quota, I move to the next one.")
     while True:
-        text = ask("\nSwitch to the next one when this % of a quota is used",
+        text = ask("Switch to the next one at what % used",
                    f"{config.routing.low_threshold_percent:g}")
         try:
             value = float(text.rstrip("%"))
@@ -177,6 +210,6 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
             break
         print("  Enter a number from 1 to 100.")
 
-    print("\nYour routing:")
+    print("\nAll set! Here is how I will route your work:")
     print("\n".join(format_priorities(config)))
     return config

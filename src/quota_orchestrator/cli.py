@@ -60,9 +60,17 @@ def cmd_init(args: argparse.Namespace) -> int:
         config = run_wizard(detected, _ask)
     save_config(config, path)
     config_dir().mkdir(parents=True, exist_ok=True)
-    print(f"Wrote {path} with {len(config.providers)} provider(s).")
-    print("Next: `qo status`, `qo route --task coding`. Change priorities with `qo priority set`. "
-          f"API keys go in env vars or {config_dir() / '.env'} (chmod 600) - never in config.yaml.")
+    if args.non_interactive:
+        print(f"Wrote {path} with {len(config.providers)} provider(s).")
+        print("Next: `qo status`, `qo route --task coding`. API keys go in env vars or "
+              f"{config_dir() / '.env'} (chmod 600) - never in config.yaml.")
+    else:
+        print(f"\nSaved to {path}. Try these next:")
+        print("  qo status                see the quota you have left")
+        print("  qo route --task coding   see who would take your next coding task")
+        print("  qo priority set coding claude codex    change your order any time")
+        if any(p.api_key_env for p in config.providers):
+            print(f"Put API keys in env vars or {config_dir() / '.env'} (chmod 600), never in config.yaml.")
     return 0
 
 
