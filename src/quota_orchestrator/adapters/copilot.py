@@ -10,10 +10,12 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
-from ..models import QuotaReading, QuotaWindow, iso, utcnow
+from ..models import DetectResult, QuotaReading, QuotaWindow, iso, utcnow
 from .base import ProviderAdapter, clamp_percent, extract_reset
 
 SDK_HINT = 'Install the Copilot SDK: pip install "quota-orchestrator[copilot]"'
@@ -158,6 +160,16 @@ def fetch_quota_payload() -> dict[str, Any]:
 
 class CopilotAdapter(ProviderAdapter):
     binaries = ("copilot", "gh")
+
+    def detect(self) -> DetectResult:
+        result = super().detect()
+        if not result.installed or self.config.command or Path(result.path or "").stem != "gh":
+            return result
+        # `gh` alone is not Copilot: require the extension or gh's downloaded Copilot CLI.
+        data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "gh"
+        if (data / "extensions" / "gh-copilot").exists() or (data / "copilot").exists():
+            return result
+        return DetectResult(False, detail="`gh` is installed, but Copilot is not")
 
     def read_quota(self, now: Optional[datetime] = None) -> QuotaReading:
         try:

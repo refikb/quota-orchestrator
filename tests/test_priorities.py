@@ -1,7 +1,7 @@
 import pytest
 
 from quota_orchestrator import cli, onboarding
-from quota_orchestrator.adapters import base
+from quota_orchestrator.adapters import base, build_adapter
 from quota_orchestrator.config import ConfigError, config_from_dict, config_path, load_config
 from quota_orchestrator.models import ProviderConfig, QuotaReading, QuotaWindow
 from quota_orchestrator.router import route
@@ -135,3 +135,22 @@ def test_priority_commands(monkeypatch, capsys):
     assert cli.main(["priority", "set", "coding", "ghost"]) == 1
     assert cli.main(["priority", "clear", "coding"]) == 0
     assert load_config().priorities == {}
+
+
+def test_gh_alone_is_not_copilot(monkeypatch, tmp_path):
+    monkeypatch.setattr(base, "which", lambda n: "/usr/bin/gh" if n == "gh" else None)
+    adapter = build_adapter(sub("copilot"))
+    assert not adapter.detect().installed
+    (tmp_path / "data" / "gh" / "extensions" / "gh-copilot").mkdir(parents=True)
+    assert adapter.detect().installed
+
+
+def test_wizard_lists_installed_first(monkeypatch, capsys):
+    monkeypatch.setattr(base, "which", lambda n: "/usr/bin/" + n if n in ("claude", "aider", "gh") else None)
+    monkeypatch.setattr(onboarding, "collect_readings", lambda cfg, fresh=False: {})
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert out.index("Claude Code") < out.index("aider") < out.index("Not installed")
+    assert "GitHub Copilot" in out.split("Not installed")[1]
+    assert [p.id for p in load_config().providers] == ["claude"]

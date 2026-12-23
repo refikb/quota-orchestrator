@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Callable, Optional
 
-from .adapters import REGISTRY
+from .adapters import REGISTRY, base
 from .config import KIND_BY_TYPE, MEDIA_TASKS, TASKS, Config, ConfigError
 from .models import ProviderConfig
 from .router import collect_readings, status_report
@@ -19,6 +19,14 @@ LABELS = {
     "opencode": "OpenCode",
     "copilot": "GitHub Copilot",
     "cursor": "Cursor + Grok (one shared quota)",
+}
+
+# Other AI CLIs qo can point out but cannot track yet: command -> name.
+OTHER_CLIS = {
+    "aider": "Aider", "amp": "Amp", "auggie": "Augment", "cline": "Cline", "codebuff": "Codebuff",
+    "crush": "Crush", "droid": "Factory Droid", "goose": "Goose", "grok": "Grok CLI", "kimi": "Kimi CLI",
+    "kiro-cli": "Kiro", "llm": "llm", "ollama": "Ollama (local models)", "qwen": "Qwen Code",
+    "vibe": "Mistral Vibe",
 }
 
 WELCOME = """
@@ -60,7 +68,9 @@ def _step(number: int, title: str) -> None:
 
 def _print_quota(providers: list[ProviderConfig]) -> None:
     config = Config(providers=providers)
-    for row in status_report(config, collect_readings(config, fresh=True)):
+    rows = status_report(config, collect_readings(config, fresh=True))
+    # readable quotas first
+    for row in sorted(rows, key=lambda r: r["status"] not in ("ok", "stale")):
         label = LABELS.get(row["type"], row["type"])
         used = row["tightest_used_percent"]
         if row["status"] in ("ok", "stale") and used is not None:
@@ -71,6 +81,19 @@ def _print_quota(providers: list[ProviderConfig]) -> None:
             note = row["notes"][-1] if row["notes"] else "no reading"
             state = f"I could not read the quota: {note}"
         print(f"  {row['id']:<10} {label}: {state}")
+
+
+def _print_others(detected: list[ProviderConfig]) -> None:
+    """After the installed tools: ones qo cannot track, then ones that are missing."""
+    others = [(cmd, name) for cmd, name in OTHER_CLIS.items() if base.which(cmd)]
+    if others:
+        print("\nAlso installed, but I cannot track their quota yet:")
+        for cmd, name in others:
+            print(f"  {cmd:<10} {name}")
+    found = {p.type for p in detected}
+    missing = [name for ptype, name in LABELS.items() if ptype not in found]
+    if missing:
+        print(f"\nNot installed on this computer: {', '.join(missing)}")
 
 
 def _number(ask: Ask, prompt: str) -> Optional[float]:
@@ -155,11 +178,13 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
         print("Looking at your computer and checking quotas, this can take a few seconds...")
         print("\nI found these AI subscription tools on your computer:\n")
         _print_quota(detected)
-        print("\nI will track the quota of all of them.")
+        _print_others(detected)
+        print("\nI will track the quota of the tools in the first list.")
         leave_out = set(parse_priority(ask("Press Enter to keep them all, or type names to leave out")))
         config.providers = [p for p in detected if p.id not in leave_out]
     else:
         print("I did not find any AI subscription tools on your computer. You can add one next.")
+        _print_others(detected)
 
     _step(2, "Anything I missed?")
     print("For example another subscription, a model running on your computer, or a model you")
