@@ -111,11 +111,13 @@ def _step(number: int, title: str) -> None:
     print(f"\nStep {number} of 4: {title}")
 
 
-def _print_quota(providers: list[ProviderConfig]) -> None:
+def _print_quota(providers: list[ProviderConfig], start: int = 1) -> list[ProviderConfig]:
+    """Print numbered quota lines and return the providers in the printed order."""
     config = Config(providers=providers)
     rows = status_report(config, collect_readings(config, fresh=True))
     # readable quotas first
-    for row in sorted(rows, key=lambda r: r["status"] not in ("ok", "stale")):
+    ordered = sorted(rows, key=lambda r: r["status"] not in ("ok", "stale"))
+    for number, row in enumerate(ordered, start):
         label = LABELS.get(row["type"], row["type"])
         used = row["tightest_used_percent"]
         if row["status"] in ("ok", "stale") and used is not None:
@@ -125,7 +127,10 @@ def _print_quota(providers: list[ProviderConfig]) -> None:
         else:
             note = row["notes"][-1] if row["notes"] else "no reading"
             state = f"I could not read the quota: {note}"
-        print(f"  {row['id']:<10} {label}: {state}")
+        print(f"  {number}  {row['id']:<10} {label}: {state}")
+    by_id = {p.id: p for p in providers}
+    shown = [by_id[row["id"]] for row in ordered]
+    return shown + [p for p in providers if p not in shown]
 
 
 def _print_others(detected: list[ProviderConfig]) -> None:
@@ -157,10 +162,14 @@ def _number(ask: Ask, prompt: str) -> Optional[float]:
 
 def _ask_provider(config: Config, ask: Ask) -> Optional[ProviderConfig]:
     types = sorted(t for t in REGISTRY if t != "custom_cli")
-    print(f"  Types: {', '.join(types)} (for your own CLI, edit the config file afterwards)")
-    ptype = ask("Provider type (blank = cancel)")
+    for number, name in enumerate(types, 1):
+        print(f"  {number}  {name}")
+    print("  (For your own command-line tool, edit the config file afterwards.)")
+    ptype = ask("Type the number of the provider type (Enter = cancel)")
     if not ptype:
         return None
+    if ptype.isdigit() and 0 < int(ptype) <= len(types):
+        ptype = types[int(ptype) - 1]
     if ptype not in types:
         print("  Unknown type.")
         return None
@@ -201,10 +210,10 @@ def _ask_provider(config: Config, ask: Ask) -> Optional[ProviderConfig]:
 def _ask_priority(config: Config, ask: Ask, task: str) -> None:
     blank = "skip" if task in MEDIA_TASKS else "automatic"
     while True:
-        text = ask(f"{task}: numbers or names, first choice first (Enter = {blank})")
+        text = ask(f"{task}: type the number(s), first choice first (Enter = {blank})")
         entries, unknown = resolve_names(text, config.providers)
         if unknown:
-            print(f"  I did not understand: {' '.join(unknown)}. Type a number or a name from the list.")
+            print(f"  I did not understand: {' '.join(unknown)}. Type the number shown in the list.")
             continue
         if not entries:
             return
@@ -227,10 +236,10 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
     if detected:
         print("Looking at your computer and checking quotas, this can take a few seconds...")
         print("\nI found these AI subscription tools on your computer:\n")
-        _print_quota(detected)
+        detected = _print_quota(detected)
         _print_others(detected)
         print("\nI will track the quota of the tools in the first list.")
-        leave_out = set(resolve_names(ask("Press Enter to keep them all, or type names to leave out"),
+        leave_out = set(resolve_names(ask("Press Enter to keep them all, or type the numbers to leave out"),
                                       detected)[0])
         config.providers = [p for p in detected if p.id not in leave_out]
     else:
@@ -250,7 +259,8 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
             print(f"  Added {entry.id}.")
         prompt = "Add another?"
     if added:
-        _print_quota(added)
+        first_new = len(config.providers) - len(added)
+        config.providers[first_new:] = _print_quota(added, first_new + 1)
 
     if not config.providers:
         print("\nNothing to set up yet. Add one later with `qo provider add`.")
@@ -265,8 +275,8 @@ def run_wizard(detected: list[ProviderConfig], ask: Ask) -> Config:
         print("Name a tool only if you know it can, or press Enter to skip.")
     else:
         tasks = TASKS
-        print("\nType the numbers or names in order. For example, 1 2 means: use 1, then 2.")
-        print("To pick a specific model, write name:model, for example: claude:opus")
+        print("\nType the numbers in order. For example, 1 2 means: use 1 first, then 2.")
+        print("To pick a specific model, add it after a colon, for example: 1:opus")
     if any(p.kind == "subscription" for p in config.providers) or tasks == TASKS:
         _print_choices(config.providers)
         for task in tasks:

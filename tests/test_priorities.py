@@ -97,7 +97,7 @@ def wizard(monkeypatch):
 
 
 def test_wizard_automatic(wizard, capsys):
-    assert wizard(("leave out", ""), ("other", ""), ("automatically", ""), ("image", "codex"),
+    assert wizard(("leave out", ""), ("other", ""), ("automatically", ""), ("image", "2"),
                   ("video", ""), ("Switch", "")) == 0
     cfg = load_config()
     assert [p.id for p in cfg.providers] == ["claude", "codex"]
@@ -107,10 +107,10 @@ def test_wizard_automatic(wizard, capsys):
 
 
 def test_wizard_own_order_and_api_model(wizard):
-    assert wizard(("leave out", ""), ("other", "y"), ("type", "openai"), ("Name for it", "oa"),
+    assert wizard(("leave out", ""), ("other", "y"), ("number of the provider type", "openai"), ("Name for it", "oa"),
                   ("variable", "OPENAI_API_KEY"), ("Model", "m"), ("budget", "5"), ("input", "1"),
                   ("output", "2"), ("token cap", ""), ("another", "n"), ("automatically", "n"),
-                  ("coding", "ghost"), ("coding", "claude > codex"), ("writing", "claude:opus, oa"),
+                  ("coding", "ghost"), ("coding", "1 2"), ("writing", "1:opus, 3"),
                   ("research", ""), ("reasoning", ""), ("general", ""), ("image", "oa"), ("image", ""),
                   ("video", ""), ("Switch", "70")) == 0
     cfg = load_config()
@@ -119,7 +119,7 @@ def test_wizard_own_order_and_api_model(wizard):
 
 
 def test_wizard_never_saves_a_pasted_key(wizard, fake_openai_key, capsys):
-    assert wizard(("leave out", ""), ("other", "y"), ("type", "openai"), ("Name for it", "oa"),
+    assert wizard(("leave out", ""), ("other", "y"), ("number of the provider type", "openai"), ("Name for it", "oa"),
                   ("variable", fake_openai_key), ("another", "n"), ("automatically", "y"),
                   ("image", ""), ("video", ""), ("Switch", "")) == 0
     assert load_config().get("oa") is None
