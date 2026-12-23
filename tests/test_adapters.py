@@ -232,6 +232,21 @@ def test_set_usage_validation():
         ManualUsageStore().set_usage("cursor", 5, resets_at="garbage")
 
 
+# --- File access ------------------------------------------------------------
+@pytest.mark.parametrize("ptype,binary,flags", [
+    ("claude", "claude", ["--permission-mode", "acceptEdits"]),
+    ("codex", "codex", ["--sandbox", "workspace-write", "--skip-git-repo-check"]),
+    ("cursor", "cursor-agent", ["--trust"]),
+    ("gemini", "agy", ["--mode", "accept-edits", "--add-dir"]),
+])
+def test_write_flags_only_with_workdir(monkeypatch, tmp_path, ptype, binary, flags):
+    monkeypatch.setattr(base, "which", fake_which(binary))
+    adapter = make(ptype)
+    with_dir = adapter.build_command("hi", workdir=str(tmp_path))
+    without = adapter.build_command("hi")
+    assert all(f in with_dir for f in flags) and not any(f in without for f in flags)
+
+
 # --- Custom CLI -----------------------------------------------------------
 def test_custom_cli_quota_and_run(monkeypatch):
     cfg = dict(quota={"command": ["mytool", "usage"], "windows": [

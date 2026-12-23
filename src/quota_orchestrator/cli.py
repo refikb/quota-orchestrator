@@ -348,6 +348,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (ConfigError, SecretInConfigError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    except EOFError:
+        print("Error: no interactive input available; pass --non-interactive.", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         return 130
     except BrokenPipeError:

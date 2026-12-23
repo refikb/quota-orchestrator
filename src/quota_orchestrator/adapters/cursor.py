@@ -118,4 +118,6 @@ class CursorAdapter(ProviderAdapter):
         model = model or self.config.default_model
         if model:
             argv += ["--model", model]
+        if workdir:  # headless mode refuses an untrusted folder; Cursor remembers this trust
+            argv += ["--trust"]
         return argv

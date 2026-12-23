@@ -17,8 +17,8 @@ inside a monthly budget you set.
 ## Install
 
 ```bash
-pipx install quota-orchestrator          # or
-uv tool install quota-orchestrator       # or, from a checkout:
+pipx install git+https://github.com/refikb/quota-orchestrator      # or
+uv tool install git+https://github.com/refikb/quota-orchestrator   # or, from a checkout:
 pip install -e ".[dev]"
 ```
 
@@ -58,6 +58,20 @@ qo provider set-usage cursor --used-percent 42 --resets 2026-07-01T00:00:00Z
 ```
 
 Secrets go in your environment or in `~/.config/qo/.env` (`chmod 600`; `qo doctor` warns otherwise).
+
+## File access
+
+`qo run` gives a provider write access only when you pass `--workdir`:
+
+| Provider | Added flags |
+| --- | --- |
+| Claude Code | `--permission-mode acceptEdits` |
+| Codex | `--sandbox workspace-write --skip-git-repo-check` (its sandbox also allows temp dirs) |
+| Cursor | `--trust` (Cursor remembers the trusted folder; print mode can already write and run commands) |
+| Antigravity (`agy`) | `--mode accept-edits --add-dir <workdir>` |
+
+OpenCode and Copilot get no extra flags; their own permission settings apply. An exit code of `0`
+means the CLI finished, not that it changed anything, so read its answer.
 
 ## How routing works
 
