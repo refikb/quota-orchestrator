@@ -28,13 +28,39 @@ Requires Python 3.10+. The only core dependency is `pyyaml`.
 ## Quickstart
 
 ```bash
-qo init                      # detects installed CLIs, writes ~/.config/qo/config.yaml
+qo init                      # guided setup, writes ~/.config/qo/config.yaml
 qo doctor                    # checks config, permissions, providers
 qo status                    # live quota per provider
 qo route --task coding       # which provider should take the next task, and why
 qo run --task coding --prompt "Refactor utils.py to remove duplication"
 qo run --prompt-file task.md --dry-run     # preview without executing
 ```
+
+`qo init` walks you through setup:
+
+1. It lists the CLIs it detected, adds them to quota tracking and shows the quota each one has left.
+2. It asks for any other subscription, local model or API-key model. For API keys it asks for the environment variable **name**, never the key.
+3. It asks whether to route automatically, or lets you set your own order per task.
+4. It asks how much of a quota may be used before switching to the next provider.
+
+`qo init --non-interactive` only adds the detected CLIs.
+
+## Priorities
+
+Tell `qo` what to use first for each kind of work, and what comes next when quota runs low:
+
+```bash
+qo priority set coding claude codex          # claude first, then codex
+qo priority set writing claude:opus gemini   # id:model picks the model for that task
+qo priority set image codex                  # image/video run only on what you list
+qo priority list
+qo priority clear coding                     # back to automatic
+```
+
+- A provider at or above `low_threshold_percent` (or with unreadable quota) is skipped and the next one in your list is used.
+- For text tasks, when everything in your list is unavailable, `qo` continues automatically with your other providers.
+- Listing an API provider allows it to spend within its monthly cap, even with `on_all_low: pause`.
+- For `image` and `video`, `qo` only sends your prompt to the CLI you listed. It does not check that the tool can make media, so list only ones you know can, and pass `--workdir` so the file can be saved. API and local providers are not allowed here because `qo` only reads text back from them.
 
 Example `qo route --task coding`:
 
@@ -85,13 +111,15 @@ score = remaining_percent + reset_proximity_bonus + task_fit_bonus - cooldown_pe
 | --- | --- |
 | `remaining_percent` | `100 - tightest used%` |
 | `reset_proximity_bonus` | up to `reset_bonus_max` (15) for windows with quota left that reset within `reset_bonus_hours` (6) |
-| `task_fit_bonus` | `fit_weight × task_fit[task]`; tasks: `coding`, `writing`, `research`, `reasoning`, `general` |
+| `task_fit_bonus` | `fit_weight × task_fit[task]`; tasks: `coding`, `writing`, `research`, `reasoning`, `general`, `image`, `video` |
 | `cooldown_penalty` | small penalty if the provider was used in the last `cooldown_minutes` |
 | `staleness_penalty` | applied to stale manual readings |
 
+Your [priorities](#priorities) come first; the score ranks everything you did not list.
+
 Rules:
 1. Providers at or above `low_threshold_percent` (80) are skipped (`low`). `error` / `unknown` quota is never auto-routed (force with `--provider`).
-2. Order is subscription → local (e.g. Ollama) → API (`routing.order` controls subscription vs local).
+2. Unlisted providers are ordered subscription → local (e.g. Ollama) → API (`routing.order` controls subscription vs local).
 3. If none is eligible and `on_all_low: overflow_to_api`, the best API provider **strictly below** its `monthly_budget_usd` / `monthly_token_cap` is used. Otherwise `qo` pauses and reports the soonest reset.
 4. `qo run` falls back to the next candidate on quota/auth errors and logs every call to the local ledger (`usage.jsonl`).
 

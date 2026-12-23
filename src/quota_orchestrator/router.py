@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable, Optional
 
 from .adapters import build_adapter
-from .config import TASKS, Config
+from .config import MEDIA_TASKS, TASKS, Config
 from .ledger import Ledger, ManualUsageStore, ReadingCache
 from .models import CandidateScore, ProviderConfig, QuotaReading, RouteDecision, iso, parse_time, utcnow
 from .scoring import score_provider
@@ -78,10 +78,21 @@ def _pause_resume_at(cands: list[CandidateScore], config: Config, readings: dict
     return iso(min(times)) if times else None
 
 
+def model_for(config: Config, provider: ProviderConfig, task: str) -> Optional[str]:
+    """The model listed for this task, else the provider's default."""
+    return (config.priority(task).get(provider.id) or provider.default_model
+            or (provider.models[0] if provider.models else None))
+
+
 def route(config: Config, readings: dict[str, QuotaReading], ledger: Optional[Ledger] = None,
           task: str = "general", exclude: Optional[Iterable[str]] = None,
           only: Optional[Iterable[str]] = None, now: Optional[datetime] = None) -> RouteDecision:
-    """Pick a provider. Subscriptions rank first, then local, then API overflow."""
+    """Pick a provider.
+
+    The user's ``priorities`` for the task come first, in their order. Any other
+    provider follows automatically (subscriptions, then local, then API overflow),
+    except for image/video, which only ever use listed providers.
+    """
     now = now or utcnow()
     ledger = ledger or Ledger()
     if task not in TASKS:
@@ -102,20 +113,39 @@ def route(config: Config, readings: dict[str, QuotaReading], ledger: Optional[Le
         reading = readings.get(p.id) or QuotaReading(p.id, "unknown", notes=["No reading available."])
         cands.append(score_provider(p, reading, settings, task, last_used.get(p.id), now))
 
+    listed = config.priority(task)
+    rank = {pid: i for i, pid in enumerate(listed)}
+    media = task in MEDIA_TASKS
+    if media:
+        for c in cands:
+            if c.kind != "subscription":
+                c.eligible, c.reason = False, "no_media"
+            elif c.provider_id not in rank and c.provider_id not in only_set:
+                c.eligible, c.reason = False, "not_listed"
+
+    preferred = sorted((c for c in cands if c.provider_id in rank and c.eligible),
+                       key=lambda c: rank[c.provider_id])
+    others = [c for c in cands if c.provider_id not in rank and c.eligible]
     group_rank = {k: i for i, k in enumerate(k for k in settings.order if k != "api")}
     non_api = sorted(
-        (c for c in cands if c.kind != "api" and c.eligible),
+        (c for c in others if c.kind != "api"),
         key=lambda c: (group_rank.get(c.kind, 99), -c.score, c.provider_id))
-    api_ok = sorted((c for c in cands if c.kind == "api" and c.eligible),
+    api_ok = sorted((c for c in others if c.kind == "api"),
                     key=lambda c: (-c.score, c.provider_id))
     allow_api = settings.on_all_low == "overflow_to_api" or bool(only_set)
-    ranked = non_api + (api_ok if allow_api else [])
+    ranked = preferred + non_api + (api_ok if allow_api else [])
 
     warnings = [f"{c.provider_id}: {n}" for c in cands for n in c.notes if "stale" in n.lower()]
     decision = RouteDecision(action="pause", task=task, candidates=cands, warnings=warnings)
 
     if not ranked:
-        decision.resume_at = _pause_resume_at(cands, config, readings, now)
+        usable = [c for c in cands if c.reason not in ("not_listed", "no_media")]
+        if media and not usable:
+            decision.explanation = (
+                f"No tool is set for {task} tasks. qo does not guess which one can make {task}s: "
+                f"run `qo priority set {task} <provider id>`.")
+            return decision
+        decision.resume_at = _pause_resume_at(usable, config, readings, now)
         blockers = ", ".join(f"{c.provider_id} ({c.reason})" for c in cands) or "no providers configured"
         msg = f"No provider is available: {blockers}."
         if any(c.kind == "api" for c in cands) and settings.on_all_low == "pause":
@@ -132,8 +162,19 @@ def route(config: Config, readings: dict[str, QuotaReading], ledger: Optional[Le
     decision.provider_id = top.provider_id
     decision.kind = top.kind
     decision.score = top.score
-    decision.model = provider.default_model or (provider.models[0] if provider.models else None)
+    decision.model = model_for(config, provider, task)
     decision.fallbacks = [c.provider_id for c in ranked[1:]]
+    if preferred:
+        order = list(rank)
+        above = order[:rank[top.provider_id]]
+        by_cand = {c.provider_id: c.reason for c in cands}
+        skipped = ", ".join(f"{pid} ({by_cand.get(pid, 'excluded or disabled')})" for pid in above)
+        decision.explanation = (
+            f"Selected '{top.provider_id}' ({top.kind}): priority {rank[top.provider_id] + 1} of "
+            f"{len(order)} for {task}, {top.remaining_percent}% remaining."
+            + (f" Skipped {skipped}." if skipped else ""))
+        return decision
+
     if top.kind == "api" and not non_api:
         decision.explanation = (
             f"All subscription/local providers are unavailable; overflowing to API provider "
@@ -144,6 +185,9 @@ def route(config: Config, readings: dict[str, QuotaReading], ledger: Optional[Le
             f"{top.remaining_percent}% remaining + {top.reset_proximity_bonus} reset bonus + "
             f"{top.task_fit_bonus} task fit - {top.cooldown_penalty} cooldown - "
             f"{top.staleness_penalty} staleness.")
+    if listed:
+        decision.explanation = (f"None of your {task} priorities ({', '.join(listed)}) is available. "
+                                + decision.explanation)
     return decision
 
 

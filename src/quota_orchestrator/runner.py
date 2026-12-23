@@ -10,7 +10,7 @@ from .adapters import build_adapter
 from .config import Config
 from .ledger import Ledger, ManualUsageStore
 from .models import ProviderConfig, QuotaReading, RouteDecision, RunResult, utcnow
-from .router import collect_readings, route
+from .router import collect_readings, model_for, route
 from .secrets import known_secret_values, redact
 
 # Output markers that mean "this provider is out of quota or not authorized",
@@ -54,7 +54,7 @@ def run_task(config: Config, prompt: str, *, task: str = "general", provider: Op
         cfg = config.get(provider)
         if cfg is None:
             return RunResult(ok=False, error=f"Unknown provider '{provider}'.")
-        plan = [(cfg, model or cfg.default_model)]
+        plan = [(cfg, model or model_for(config, cfg, task))]
     else:
         readings: dict[str, QuotaReading] = collect_readings(config, ledger, store, fresh=fresh)
         decision = route(config, readings, ledger, task, exclude, only)
@@ -64,7 +64,7 @@ def run_task(config: Config, prompt: str, *, task: str = "general", provider: Op
         for pid in [decision.provider_id, *decision.fallbacks]:
             cfg = config.get(pid or "")
             if cfg is not None:
-                plan.append((cfg, model or cfg.default_model or (cfg.models[0] if cfg.models else None)))
+                plan.append((cfg, model or model_for(config, cfg, task)))
 
     result = RunResult(ok=False, dry_run=dry_run, decision=decision)
     for cfg, chosen_model in plan:

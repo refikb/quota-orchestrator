@@ -13,7 +13,9 @@ from .models import ProviderConfig
 from .secrets import ENV_NAME_RE, SecretInConfigError, ensure_no_secrets, load_env_file
 
 KINDS = ("subscription", "local", "api")
-TASKS = ("coding", "writing", "research", "reasoning", "general")
+TASKS = ("coding", "writing", "research", "reasoning", "general", "image", "video")
+# qo never guesses which tool can make media: these run only on providers the user lists.
+MEDIA_TASKS = ("image", "video")
 ON_ALL_LOW = ("overflow_to_api", "pause")
 CONFIG_VERSION = 1
 
@@ -74,6 +76,16 @@ class Config:
     providers: list[ProviderConfig] = field(default_factory=list)
     routing: RoutingSettings = field(default_factory=RoutingSettings)
     version: int = CONFIG_VERSION
+    # task -> provider ids in the user's order, each optionally "id:model"
+    priorities: dict[str, list[str]] = field(default_factory=dict)
+
+    def priority(self, task: str) -> dict[str, Optional[str]]:
+        """Listed providers for ``task`` in order, mapped to the model to use (or None)."""
+        out: dict[str, Optional[str]] = {}
+        for entry in self.priorities.get(task, []):
+            pid, _, model = entry.partition(":")
+            out[pid] = model or None
+        return out
 
     def get(self, provider_id: str) -> Optional[ProviderConfig]:
         for p in self.providers:
@@ -89,11 +101,11 @@ class Config:
             if f.name == "order" or getattr(self.routing, f.name) != getattr(defaults, f.name)
             or f.name in ("low_threshold_percent", "on_all_low")
         }
-        return {
-            "version": self.version,
-            "routing": routing,
-            "providers": [p.to_dict() for p in self.providers],
-        }
+        data: dict[str, Any] = {"version": self.version, "routing": routing}
+        if self.priorities:
+            data["priorities"] = {task: list(entries) for task, entries in self.priorities.items()}
+        data["providers"] = [p.to_dict() for p in self.providers]
+        return data
 
     def validate(self) -> None:
         self.routing.validate()
@@ -114,6 +126,26 @@ class Config:
             for task in p.task_fit:
                 if task not in TASKS:
                     raise ConfigError(f"provider '{p.id}': unknown task category '{task}'")
+        for task, entries in self.priorities.items():
+            self.validate_priority(task, entries)
+
+    def validate_priority(self, task: str, entries: Any) -> None:
+        if task not in TASKS:
+            raise ConfigError(f"priorities: unknown task category '{task}'")
+        if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
+            raise ConfigError(f"priorities.{task} must be a list of provider ids (or id:model)")
+        seen: set[str] = set()
+        for entry in entries:
+            pid = entry.partition(":")[0]
+            provider = self.get(pid)
+            if provider is None:
+                raise ConfigError(f"priorities.{task}: unknown provider '{pid}'")
+            if pid in seen:
+                raise ConfigError(f"priorities.{task}: provider '{pid}' is listed twice")
+            seen.add(pid)
+            if task in MEDIA_TASKS and provider.kind != "subscription":
+                raise ConfigError(f"priorities.{task}: '{pid}' cannot be used; qo only gets text back "
+                                  "from API and local providers")
 
 
 def _provider_from_dict(raw: dict[str, Any]) -> ProviderConfig:
@@ -141,7 +173,10 @@ def config_from_dict(data: dict[str, Any]) -> Config:
         providers=[_provider_from_dict(p) for p in data.get("providers") or []],
         routing=RoutingSettings(**routing_raw),
         version=int(data.get("version", CONFIG_VERSION)),
+        priorities=data.get("priorities") or {},
     )
+    if not isinstance(cfg.priorities, dict):
+        raise ConfigError("priorities must be a mapping of task to a list of providers")
     cfg.validate()
     return cfg
 
