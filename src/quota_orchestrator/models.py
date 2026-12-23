@@ -166,7 +166,7 @@ class CandidateScore:
     provider_id: str
     kind: str
     eligible: bool
-    reason: str = "ok"  # ok | low | error | unknown | stale | budget_exhausted | excluded
+    reason: str = "ok"  # ok | low | error | unknown | stale | budget_exhausted | excluded | not_listed | no_media
     score: float = 0.0
     remaining_percent: float = 0.0
     reset_proximity_bonus: float = 0.0

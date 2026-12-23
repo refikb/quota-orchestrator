@@ -15,6 +15,12 @@ routing:
   stale_penalty: 20.0
   stale_policy: penalize              # or: skip
 
+# Optional: your own order per task; "id:model" picks a model. Unlisted tasks are automatic.
+priorities:
+  coding: [claude, codex]
+  writing: ["claude:opus", gemini]
+  image: [codex]                      # image/video run only on what you list
+
 providers:
   - {id: claude, type: claude, kind: subscription}
   - {id: codex, type: codex, kind: subscription}

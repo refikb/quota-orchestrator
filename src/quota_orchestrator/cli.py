@@ -13,6 +13,7 @@ from .adapters import REGISTRY, build_adapter
 from .config import (KIND_BY_TYPE, KINDS, TASKS, Config, ConfigError, SecretInConfigError, config_dir,
                      config_path, load_config, load_dotenv, save_config, state_dir)
 from .ledger import Ledger, ManualUsageStore
+from .onboarding import format_priorities, parse_priority, run_wizard
 from .models import ProviderConfig
 from .router import collect_readings, route, status_report
 from .runner import run_task
@@ -46,19 +47,22 @@ def cmd_init(args: argparse.Namespace) -> int:
     if path.exists() and not args.force:
         print(f"Config already exists at {path}. Use --force to overwrite.", file=sys.stderr)
         return 1
-    providers: list[ProviderConfig] = []
+    detected: list[ProviderConfig] = []
     for t in CLI_TYPES:
         cfg = ProviderConfig(id=t, type=t, kind="subscription")
         if build_adapter(cfg).detect().installed:
-            if args.non_interactive or _ask(f"Detected '{t}'. Add it? (y/n)", "y").lower().startswith("y"):
-                providers.append(cfg)
-    if not providers:
-        print("No supported CLIs detected; writing an empty config. Add providers with `qo provider add`.")
-    save_config(Config(providers=providers), path)
+            detected.append(cfg)
+    if args.non_interactive:
+        config = Config(providers=detected)
+        if not detected:
+            print("No supported CLIs detected; writing an empty config. Add providers with `qo provider add`.")
+    else:
+        config = run_wizard(detected, _ask)
+    save_config(config, path)
     config_dir().mkdir(parents=True, exist_ok=True)
-    print(f"Wrote {path} with {len(providers)} provider(s).")
-    print("Next: `qo status`, `qo route --task coding`. API keys go in env vars or "
-          f"{config_dir() / '.env'} (chmod 600) - never in config.yaml.")
+    print(f"Wrote {path} with {len(config.providers)} provider(s).")
+    print("Next: `qo status`, `qo route --task coding`. Change priorities with `qo priority set`. "
+          f"API keys go in env vars or {config_dir() / '.env'} (chmod 600) - never in config.yaml.")
     return 0
 
 
@@ -131,6 +135,38 @@ def cmd_provider_set_usage(args: argparse.Namespace) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     print(f"Recorded {args.used_percent:g}% used for '{args.id}' (window: {args.window}).")
+    return 0
+
+
+# --- priority -------------------------------------------------------------
+
+def cmd_priority_list(args: argparse.Namespace) -> int:
+    cfg = _load_or_exit()
+    if args.json:
+        _print_json(cfg.priorities)
+        return 0
+    for line in format_priorities(cfg):
+        print(line)
+    return 0
+
+
+def cmd_priority_set(args: argparse.Namespace) -> int:
+    cfg = _load_or_exit()
+    entries = parse_priority(" ".join(args.providers))
+    if not entries:
+        print("Name at least one provider, or use `qo priority clear`.", file=sys.stderr)
+        return 2
+    cfg.priorities[args.task] = entries
+    save_config(cfg)
+    print(f"{args.task}: {' -> '.join(entries)}")
+    return 0
+
+
+def cmd_priority_clear(args: argparse.Namespace) -> int:
+    cfg = _load_or_exit()
+    cfg.priorities.pop(args.task, None)
+    save_config(cfg)
+    print(f"Cleared your {args.task} priorities.")
     return 0
 
 
@@ -276,7 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"qo {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init", help="create a starter config from detected CLIs")
+    p = sub.add_parser("init", help="guided setup: detected CLIs, extra providers, priorities")
     p.add_argument("--non-interactive", action="store_true")
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_init)
@@ -304,6 +340,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--window", default="default")
     p.add_argument("--resets", help="ISO-8601 reset time")
     p.set_defaults(func=cmd_provider_set_usage)
+
+    prio = sub.add_parser("priority", help="choose which provider to use first for each task")
+    prsub = prio.add_subparsers(dest="priority_command", required=True)
+    p = prsub.add_parser("list", help="show priorities")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_priority_list)
+    p = prsub.add_parser("set", help="e.g. `qo priority set coding claude codex` (id or id:model)")
+    p.add_argument("task", choices=TASKS)
+    p.add_argument("providers", nargs="+")
+    p.set_defaults(func=cmd_priority_set)
+    p = prsub.add_parser("clear", help="go back to automatic routing for a task")
+    p.add_argument("task", choices=TASKS)
+    p.set_defaults(func=cmd_priority_clear)
 
     p = sub.add_parser("status", help="show live quota per provider")
     p.add_argument("--json", action="store_true")

@@ -15,7 +15,8 @@ Works with any agent that can run shell commands or call MCP tools.
 
 ## Workflow
 1. **Check**: `qo status --json` (MCP: `qo_status`). `status` is `ok`, `stale`, `unknown` or `error`.
-2. **Route**: `qo route --task <coding|writing|research|reasoning|general> --json` (MCP: `qo_route`).
+2. **Route**: `qo route --task <coding|writing|research|reasoning|general|image|video> --json` (MCP: `qo_route`).
+   - The user's own order per task (`qo priority list`) wins over the score.
    - `action: "run"` → use `provider_id` (and `model`); `fallbacks` lists next choices.
    - `action: "pause"` → do not retry; tell the user `explanation` and `resume_at`.
 3. **Run**: `qo run --task <task> --prompt-file task.md [--workdir DIR] --json` (MCP: `qo_run`).
@@ -23,6 +24,9 @@ Works with any agent that can run shell commands or call MCP tools.
 4. **Report** the provider used and any `warnings` (for example stale readings).
 
 ## Rules
+- For first-time setup, ask which providers the user wants first for each task, then run
+  `qo init --non-interactive` and `qo priority set <task> <first> <next>`.
+- `image` and `video` run only on providers the user listed; never list one on a guess.
 - Never put API keys in prompts, config or commands; `qo` reads them from environment variable names.
 - Never bypass the router by guessing a provider unless the user names one (`--provider <id>`).
 - If a provider is `stale` (manual quota, e.g. Cursor), ask the user for the current usage, then run
