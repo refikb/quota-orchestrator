@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 from ..models import QuotaReading, QuotaWindow, iso, utcnow
@@ -14,6 +16,39 @@ from .base import ProviderAdapter, clamp_percent, extract_percent, extract_reset
 USAGE_URL = "https://opencode.ai/inference/go/v1/usage"
 USER_AGENT = "curl/8.5.0"
 DEFAULT_KEY_ENV = "OPENCODE_API_KEY"
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "opencode"
+
+
+def read_stored_key() -> Optional[str]:
+    """API key saved by OpenCode's own sign-in (``auth.json`` or its database, read-only)."""
+    entries: list[Any] = []
+    try:
+        auth = json.loads((data_dir() / "auth.json").read_text(encoding="utf-8"))
+        entries += [auth.get("opencode-go"), auth.get("opencode")]
+    except (OSError, ValueError, AttributeError):
+        pass
+    database = data_dir() / "opencode.db"
+    if database.is_file():
+        try:
+            connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
+            try:
+                rows = connection.execute(
+                    "SELECT value FROM credential WHERE integration_id IN ('opencode-go', 'opencode') "
+                    "AND active IS NOT 0 ORDER BY integration_id DESC").fetchall()
+            finally:
+                connection.close()
+            for (value,) in rows:
+                entries.append(json.loads(value))
+        except (sqlite3.Error, ValueError, TypeError):
+            pass
+    for entry in entries:
+        key = entry.get("key") if isinstance(entry, dict) else None
+        if isinstance(key, str) and key.strip():
+            return key.strip()
+    return None
 
 
 def parse_opencode_usage(payload: Any, provider_id: str = "opencode",
@@ -49,8 +84,12 @@ class OpenCodeAdapter(ProviderAdapter):
 
     def read_quota(self, now: Optional[datetime] = None) -> QuotaReading:
         key = os.environ.get(self.key_env)
+        # an explicitly configured variable or endpoint never falls back to the stored key
+        if not key and not self.config.api_key_env and not self.config.base_url:
+            key = read_stored_key()
         if not key:
-            return self.missing_reading(f"environment variable {self.key_env} is not set")
+            return self.missing_reading(
+                f"no key: set {self.key_env} or sign in with `opencode auth login`")
         status, body = base.http_request(
             self.config.base_url or USAGE_URL,
             headers={"Authorization": f"Bearer {key}", "User-Agent": USER_AGENT,

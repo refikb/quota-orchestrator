@@ -118,7 +118,7 @@ To let an agent route its own work without MCP, give it [`SKILL.md`](SKILL.md).
 | Claude Code (`claude`) | CLI | `rate_limit_event` from a tiny `--model haiku` probe (5h / 7d windows) | probe costs a negligible request; cached 5 min |
 | OpenAI Codex (`codex`) | CLI | `codex app-server` JSON-RPC `account/rateLimits/read` | primary / secondary windows |
 | Gemini / Antigravity (`agy`, `gemini`) | CLI | `agy -p /usage --output-format json` | `gemini` alone falls back to manual quota |
-| OpenCode (`opencode`) | CLI | `GET /inference/go/v1/usage` with `OPENCODE_API_KEY` | rolling / weekly / monthly |
+| OpenCode (`opencode`) | CLI | `GET /inference/go/v1/usage` with `OPENCODE_API_KEY`, else the key saved by OpenCode sign-in | rolling / weekly / monthly |
 | GitHub Copilot (`copilot`, `gh`) | CLI | optional `microsoft-copilot-sdk` `account.getQuota` | **Free and error shapes are unit-tested; paid tiers (Pro, Pro+, Business, AI credits) are parsed from the expected response shape and need community validation — see [CONTRIBUTING.md](CONTRIBUTING.md).** |
 | Cursor / Grok (`cursor-agent`, `cursor`) | CLI | `GetCurrentPeriodUsage` on Cursor's dashboard service, using the `cursor-agent login` token; manual fallback | Unofficial endpoint, may change. Merged plans share this quota with Grok. `quota: {manual: true}` turns the live read off. |
 | Custom CLI | config | any command printing JSON + dot-paths, or manual | `run.argv` template with `{prompt}` / `{model}` |
@@ -132,7 +132,7 @@ provider as `unknown`/`error` and routing skips it rather than guessing.
 
 - `config.yaml` stores env var **names** (e.g. `api_key_env: OPENAI_API_KEY`). Patterns such as `sk-`, `sk-ant-`, `sk-or-`, `AIza`, `ghp_`, `github_pat_`, `Bearer ` and `xoxb-` are rejected on load **and** save, and the error never echoes the value.
 - stdout/stderr of routed tasks, MCP output and dry-run commands are scrubbed of secret patterns and of the actual values of configured key variables.
-- No browser cookie or internal database access. The one exception to stored credentials is Cursor: its CLI login token (macOS Keychain or `auth.json`) is read to fetch your usage and sent only to `api2.cursor.sh`. No telemetry. The only network calls are the quota/usage endpoints and API providers you configure.
+- No browser cookie access. OpenCode's saved key is read the same way (from its `auth.json` or database) and sent only to `opencode.ai`. The other exception is Cursor: its CLI login token (macOS Keychain or `auth.json`) is read to fetch your usage and sent only to `api2.cursor.sh`. No telemetry. The only network calls are the quota/usage endpoints and API providers you configure.
 - State (`usage.jsonl`, `manual_usage.json`) holds usage numbers only, in `~/.local/share/qo` (`QO_STATE_DIR`). Config lives in `~/.config/qo` (`QO_CONFIG_DIR`).
 
 ## Development
