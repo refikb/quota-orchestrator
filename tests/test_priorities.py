@@ -7,7 +7,7 @@ from quota_orchestrator.models import ProviderConfig, QuotaReading, QuotaWindow
 from quota_orchestrator.router import route
 from quota_orchestrator.runner import run_task
 
-from .conftest import make_config
+from conftest import make_config
 
 
 def sub(pid, **kw):
