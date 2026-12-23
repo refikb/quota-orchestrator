@@ -50,7 +50,7 @@ qo run --prompt-file task.md --dry-run     # preview without executing
 Tell `qo` what to use first for each kind of work, and what comes next when quota runs low:
 
 ```bash
-qo priority set coding claude codex          # claude first, then codex
+qo priority set coding claude codex          # claude first, then codex (names like "antigravity" work too)
 qo priority set writing claude:opus gemini   # id:model picks the model for that task
 qo priority set image codex                  # image/video run only on what you list
 qo priority list
@@ -147,7 +147,7 @@ To let an agent route its own work without MCP, give it [`SKILL.md`](SKILL.md).
 | OpenAI Codex (`codex`) | CLI | `codex app-server` JSON-RPC `account/rateLimits/read` | primary / secondary windows |
 | Gemini / Antigravity (`agy`, `gemini`) | CLI | `agy -p /usage --output-format json` | `gemini` alone falls back to manual quota |
 | OpenCode (`opencode`) | CLI | `GET /inference/go/v1/usage` with `OPENCODE_API_KEY`, else the key saved by OpenCode sign-in | rolling / weekly / monthly |
-| GitHub Copilot (`copilot`, `gh`) | CLI | optional `microsoft-copilot-sdk` `account.getQuota` | **Free and error shapes are unit-tested; paid tiers (Pro, Pro+, Business, AI credits) are parsed from the expected response shape and need community validation — see [CONTRIBUTING.md](CONTRIBUTING.md).** |
+| GitHub Copilot (`copilot`, or `gh` with Copilot) | CLI | optional `microsoft-copilot-sdk` `account.getQuota` | **Free and error shapes are unit-tested; paid tiers (Pro, Pro+, Business, AI credits) are parsed from the expected response shape and need community validation — see [CONTRIBUTING.md](CONTRIBUTING.md).** |
 | Cursor / Grok (`cursor-agent`, `cursor`) | CLI | `GetCurrentPeriodUsage` on Cursor's dashboard service, using the `cursor-agent login` token; manual fallback | Unofficial endpoint, may change. Merged plans share this quota with Grok. `quota: {manual: true}` turns the live read off. |
 | Custom CLI | config | any command printing JSON + dot-paths, or manual | `run.argv` template with `{prompt}` / `{model}` |
 | OpenAI, Anthropic, Gemini API, OpenRouter, OpenAI-compatible | HTTP | local ledger vs monthly cap | stdlib `urllib`, no SDKs |

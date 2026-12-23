@@ -13,7 +13,7 @@ from .adapters import REGISTRY, build_adapter
 from .config import (KIND_BY_TYPE, KINDS, TASKS, Config, ConfigError, SecretInConfigError, config_dir,
                      config_path, load_config, load_dotenv, save_config, state_dir)
 from .ledger import Ledger, ManualUsageStore
-from .onboarding import format_priorities, parse_priority, run_wizard
+from .onboarding import format_priorities, resolve_names, run_wizard
 from .models import ProviderConfig
 from .router import collect_readings, route, status_report
 from .runner import run_task
@@ -60,9 +60,17 @@ def cmd_init(args: argparse.Namespace) -> int:
         config = run_wizard(detected, _ask)
     save_config(config, path)
     config_dir().mkdir(parents=True, exist_ok=True)
-    print(f"Wrote {path} with {len(config.providers)} provider(s).")
-    print("Next: `qo status`, `qo route --task coding`. Change priorities with `qo priority set`. "
-          f"API keys go in env vars or {config_dir() / '.env'} (chmod 600) - never in config.yaml.")
+    if args.non_interactive:
+        print(f"Wrote {path} with {len(config.providers)} provider(s).")
+        print("Next: `qo status`, `qo route --task coding`. API keys go in env vars or "
+              f"{config_dir() / '.env'} (chmod 600) - never in config.yaml.")
+    else:
+        print(f"\nSaved to {path}. Try these next:")
+        print("  qo status                see the quota you have left")
+        print("  qo route --task coding   see who would take your next coding task")
+        print("  qo priority set coding claude codex    change your order any time")
+        if any(p.api_key_env for p in config.providers):
+            print(f"Put API keys in env vars or {config_dir() / '.env'} (chmod 600), never in config.yaml.")
     return 0
 
 
@@ -152,7 +160,11 @@ def cmd_priority_list(args: argparse.Namespace) -> int:
 
 def cmd_priority_set(args: argparse.Namespace) -> int:
     cfg = _load_or_exit()
-    entries = parse_priority(" ".join(args.providers))
+    entries, unknown = resolve_names(" ".join(args.providers), cfg.providers)
+    if unknown:
+        print(f"Error: unknown provider '{' '.join(unknown)}'. Known: {', '.join(p.id for p in cfg.providers)}",
+              file=sys.stderr)
+        return 1
     if not entries:
         print("Name at least one provider, or use `qo priority clear`.", file=sys.stderr)
         return 2

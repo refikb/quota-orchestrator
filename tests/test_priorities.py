@@ -1,7 +1,7 @@
 import pytest
 
 from quota_orchestrator import cli, onboarding
-from quota_orchestrator.adapters import base
+from quota_orchestrator.adapters import base, build_adapter
 from quota_orchestrator.config import ConfigError, config_from_dict, config_path, load_config
 from quota_orchestrator.models import ProviderConfig, QuotaReading, QuotaWindow
 from quota_orchestrator.router import route
@@ -97,19 +97,20 @@ def wizard(monkeypatch):
 
 
 def test_wizard_automatic(wizard, capsys):
-    assert wizard(("leave out", ""), ("other", ""), ("automatically", ""), ("image", "codex"),
+    assert wizard(("leave out", ""), ("other", ""), ("automatically", ""), ("image", "2"),
                   ("video", ""), ("Switch", "")) == 0
     cfg = load_config()
     assert [p.id for p in cfg.providers] == ["claude", "codex"]
     assert cfg.priorities == {"image": ["codex"]}
-    assert "claude: 75% left (weekly)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Welcome to Quota Orchestrator" in out and "Claude Code: 75% of quota left" in out
 
 
 def test_wizard_own_order_and_api_model(wizard):
-    assert wizard(("leave out", ""), ("other", "y"), ("type", "openai"), ("Name for it", "oa"),
+    assert wizard(("leave out", ""), ("other", "y"), ("number of the provider type", "openai"), ("Name for it", "oa"),
                   ("variable", "OPENAI_API_KEY"), ("Model", "m"), ("budget", "5"), ("input", "1"),
                   ("output", "2"), ("token cap", ""), ("another", "n"), ("automatically", "n"),
-                  ("coding", "ghost"), ("coding", "claude > codex"), ("writing", "claude:opus, oa"),
+                  ("coding", "ghost"), ("coding", "1 2"), ("writing", "1:opus, 3"),
                   ("research", ""), ("reasoning", ""), ("general", ""), ("image", "oa"), ("image", ""),
                   ("video", ""), ("Switch", "70")) == 0
     cfg = load_config()
@@ -118,7 +119,7 @@ def test_wizard_own_order_and_api_model(wizard):
 
 
 def test_wizard_never_saves_a_pasted_key(wizard, fake_openai_key, capsys):
-    assert wizard(("leave out", ""), ("other", "y"), ("type", "openai"), ("Name for it", "oa"),
+    assert wizard(("leave out", ""), ("other", "y"), ("number of the provider type", "openai"), ("Name for it", "oa"),
                   ("variable", fake_openai_key), ("another", "n"), ("automatically", "y"),
                   ("image", ""), ("video", ""), ("Switch", "")) == 0
     assert load_config().get("oa") is None
@@ -134,3 +135,37 @@ def test_priority_commands(monkeypatch, capsys):
     assert cli.main(["priority", "set", "coding", "ghost"]) == 1
     assert cli.main(["priority", "clear", "coding"]) == 0
     assert load_config().priorities == {}
+
+
+def test_gh_alone_is_not_copilot(monkeypatch, tmp_path):
+    monkeypatch.setattr(base, "which", lambda n: "/usr/bin/gh" if n == "gh" else None)
+    adapter = build_adapter(sub("copilot"))
+    assert not adapter.detect().installed
+    (tmp_path / "data" / "gh" / "extensions" / "gh-copilot").mkdir(parents=True)
+    assert adapter.detect().installed
+
+
+def test_wizard_lists_installed_first(monkeypatch, capsys):
+    monkeypatch.setattr(base, "which", lambda n: "/usr/bin/" + n if n in ("claude", "aider", "gh") else None)
+    monkeypatch.setattr(onboarding, "collect_readings", lambda cfg, fresh=False: {})
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert out.index("Claude Code") < out.index("aider") < out.index("Not installed")
+    assert "GitHub Copilot" in out.split("Not installed")[1]
+    assert [p.id for p in load_config().providers] == ["claude"]
+
+
+@pytest.mark.parametrize("text, entries", [
+    ("1 2", ["claude", "gemini"]),
+    ("Google Gemini", ["gemini"]),
+    ("Anti Gravity, claude code", ["gemini", "claude"]),
+    ("claude:opus > agy", ["claude:opus", "gemini"]),
+    ("2 gemini", ["gemini"]),
+])
+def test_names_and_numbers_are_understood(text, entries):
+    assert onboarding.resolve_names(text, [sub("claude"), sub("gemini")]) == (entries, [])
+
+
+def test_unknown_name_is_reported():
+    assert onboarding.resolve_names("7 foo", [sub("claude")]) == ([], ["7", "foo"])

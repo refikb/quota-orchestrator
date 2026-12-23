@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from quota_orchestrator import cli
+from quota_orchestrator import cli, onboarding
 from quota_orchestrator.adapters import base
 from quota_orchestrator.adapters.base import ProcResult
 from quota_orchestrator.config import config_path, load_config
@@ -14,6 +14,7 @@ def test_init_without_input_fails_cleanly(monkeypatch, capsys):
 
     monkeypatch.setattr(base, "which", lambda n: "/usr/bin/claude" if n == "claude" else None)
     monkeypatch.setattr("builtins.input", no_input)
+    monkeypatch.setattr(onboarding, "collect_readings", lambda cfg, fresh=False: {})
     assert cli.main(["init"]) == 2
     assert "--non-interactive" in capsys.readouterr().err
 
