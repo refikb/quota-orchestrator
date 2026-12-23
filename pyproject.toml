@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quota-orchestrator"
+dynamic = ["version"]
+description = "Route AI tasks across your existing subscriptions and API keys by live quota pace."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["llm", "quota", "routing", "mcp", "cli", "agents"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+]
+dependencies = ["pyyaml>=6.0"]
+
+[project.optional-dependencies]
+copilot = ["microsoft-copilot-sdk>=2.0.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+qo = "quota_orchestrator.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "quota_orchestrator.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error"]

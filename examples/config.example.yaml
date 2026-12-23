@@ -1,0 +1,59 @@
+# Copy to ~/.config/qo/config.yaml (or $QO_CONFIG_DIR/config.yaml).
+# This file stores environment variable NAMES only - never paste a key here.
+# qo refuses to load or save a config that contains a literal secret.
+version: 1
+
+routing:
+  order: [subscription, local, api]   # API is always last-resort overflow
+  low_threshold_percent: 80           # subscription/local windows at or above this are skipped
+  on_all_low: overflow_to_api         # or: pause
+  reset_bonus_max: 15.0               # bonus for quota that resets soon ("use it before it resets")
+  reset_bonus_hours: 6.0
+  fit_weight: 1.0                     # scales task_fit values
+  cooldown_minutes: 10.0
+  cooldown_penalty: 5.0
+  stale_penalty: 20.0
+  stale_policy: penalize              # or: skip
+
+providers:
+  - {id: claude, type: claude, kind: subscription}
+  - {id: codex, type: codex, kind: subscription}
+  - {id: gemini, type: gemini, kind: subscription}       # uses `agy` for live quota
+  - id: opencode
+    type: opencode
+    kind: subscription
+    api_key_env: OPENCODE_API_KEY
+  - {id: copilot, type: copilot, kind: subscription}     # needs: pip install "quota-orchestrator[copilot]"
+  - id: cursor                                           # manual quota, see README
+    type: cursor
+    kind: subscription
+    stale_after_hours: 24
+
+  - id: mytool                                           # any CLI you define
+    type: custom_cli
+    kind: subscription
+    task_fit: {coding: 6, research: 2}
+    quota:
+      command: [mytool, usage, --json]
+      windows:
+        - {key: daily, used_percent_path: usage.daily.percent, resets_at_path: usage.daily.resets_at}
+    run:
+      argv: [mytool, ask, --model, "{model}", "{prompt}"]
+    default_model: small
+
+  - {id: ollama, type: ollama, kind: local, default_model: llama3.2}
+
+  - id: openai
+    type: openai
+    kind: api
+    api_key_env: OPENAI_API_KEY
+    default_model: gpt-4o-mini
+    monthly_budget_usd: 20.0
+    price_input_per_mtok: 0.15      # used to estimate spend for the budget cap
+    price_output_per_mtok: 0.60
+  - id: anthropic
+    type: anthropic
+    kind: api
+    api_key_env: ANTHROPIC_API_KEY
+    default_model: claude-sonnet-4-5
+    monthly_token_cap: 2000000
